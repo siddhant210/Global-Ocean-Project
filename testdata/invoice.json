@@ -1,0 +1,6 @@
+{"CDKey":"000000","EInvUserName":"dummy","EInvPassword":"DUMMY-SECRET","GSTIN":"27AAAAA0000A1Z5",
+"TranDtls":{"SupTyp":"B2B","RegRev":"N"},"DocDtls":{"Typ":"INV","No":"TESTINV001","Dt":"29/12/2026"},
+"SellerDtls":{"Gstin":"27AAAAA0000A1Z5","LglNm":"SELLER LIMITED","Stcd":"27"},
+"BuyerDtls":{"Gstin":"24BBBBB1111B1Z5","LglNm":"BUYER & SONS LIMITED","TrdNm":"BUYER & SONS LIMITED","pos":"24","Addr1":"PLOT 9, INDUSTRIAL ESTATE","Addr2":"","Loc":"ANKLESHWAR","Pin":"393002","Stcd":"24"},
+"ItemList":[{"PrdDesc":"EXAMINATION,LABOUR CHARGES","HsnCd":"996759","AssAmt":"1000.0","GstRt":"18.0"},{"PrdDesc":"EX BOND CHARGES","HsnCd":"996759","AssAmt":"2500.0","GstRt":"18.0"}],
+"ValDtls":{"AssVal":"3500.0","CgstVal":"0.0","SgstVal":"0.0","IgstVal":"630.0","CesVal":"0","StCesVal":"0","Discount":"0","OthChrg":"0","TotInvVal":"4130.0"}}

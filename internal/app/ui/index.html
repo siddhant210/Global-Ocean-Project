@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GOL Tally Connector</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>GOL Tally Connector</h1>
+  <nav>
+    <button data-tab="invoices" class="on">Invoices</button>
+    <button data-tab="mapping">Ledger mapping</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="history">History</button>
+    <button data-tab="license">Licence</button>
+  </nav>
+  <span id="where"></span>
+  <button id="quit" class="ghost">Exit</button>
+</header>
+<div id="msg" role="status" hidden></div>
+<main>
+  <section id="invoices">
+    <div class="bar">
+      <label>From <input type="date" id="from"></label>
+      <label>To <input type="date" id="to"></label>
+      <button id="fetch">Fetch invoices</button>
+      <button id="pick" class="ghost">Open JSON files</button>
+      <input type="file" id="files" accept=".txt,.json" multiple hidden>
+      <button id="refresh" class="ghost">Refresh from Tally</button>
+      <span class="gap"></span>
+      <button id="post" class="go" disabled>Post to Tally</button>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th><input type="checkbox" id="all" aria-label="Select all ready"></th><th>Date</th><th>Invoice</th><th>Customer / Tally ledger</th><th>Charges → sales ledger</th><th class="n">Taxable</th><th class="n">GST</th><th class="n">Total</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p id="empty">No invoices yet. Press <b>Fetch invoices</b>, or open the JSON files directly.</p>
+  </section>
+
+  <section id="mapping" hidden>
+    <p>Each charge goes to the sales ledger of the first row that matches. Put keyword rows above SAC-only rows.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>SAC</th><th>Description contains</th><th>GST</th><th>Tally sales ledger</th><th></th></tr></thead>
+      <tbody id="rules"></tbody>
+    </table></div>
+    <div class="bar"><button id="addRule" class="ghost">Add row</button><button class="save go">Save</button></div>
+  </section>
+
+  <section id="settings" hidden>
+    <fieldset><legend>Tally</legend>
+      <label>Computer <input data-c="tallyHost"></label>
+      <label>Port <input data-c="tallyPort" type="number" min="1" max="65535"></label>
+      <label>Company <span class="row"><select data-c="company"></select><button id="companies" class="ghost">Connect</button></span></label>
+      <label>Voucher type <input data-c="voucherType"></label>
+      <label>CGST ledger <input data-c="cgst" list="ledgers"></label>
+      <label>SGST ledger <input data-c="sgst" list="ledgers"></label>
+      <label>IGST ledger <input data-c="igst" list="ledgers"></label>
+      <label>Round off ledger <input data-c="roundOff" list="ledgers"></label>
+      <label>Group for new customers <input data-c="partyGroup"></label>
+      <label class="check"><input type="checkbox" data-c="autoParty"> Create missing customers automatically</label>
+    </fieldset>
+    <fieldset><legend>Invoices come from</legend>
+      <label class="wide">Folder with ENVOSYS JSON files <input data-c="folder" placeholder="D:\EInvoice"></label>
+      <label class="wide">Website API address <input data-c="apiUrl" placeholder="http://server/api/invoices?from={from}&amp;to={to}"></label>
+      <label>API key header <input data-c="apiHeader" placeholder="Authorization"></label>
+      <label>API key <input data-c="apiSecret" type="password" autocomplete="off"></label>
+      <label>Ignore invoices before <input type="date" data-c="startDate"></label>
+      <label>Auto sync every (minutes, 0 = off) <input type="number" min="0" data-c="autoSyncMinutes"></label>
+    </fieldset>
+    <div class="bar"><button class="save go">Save</button></div>
+  </section>
+
+  <section id="history" hidden>
+    <div class="scroll"><table>
+      <thead><tr><th>Time</th><th>Invoice</th><th>Customer</th><th class="n">Total</th><th>Result</th><th>Details</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table></div>
+  </section>
+
+  <section id="license" hidden>
+    <p>Machine ID: <code id="machine"></code></p>
+    <p id="lic"></p>
+    <label class="wide">Licence key <textarea id="key" rows="5" spellcheck="false"></textarea></label>
+    <div class="bar"><button id="activate" class="go">Activate</button></div>
+  </section>
+</main>
+<datalist id="ledgers"></datalist>
+<script src="app.js"></script>
+</body>
+</html>

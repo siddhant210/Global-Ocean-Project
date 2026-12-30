@@ -1,0 +1,7 @@
+dist/
+# never commit the licence signing key, issued licences or real client data
+private.key
+*.lic
+EInvoice_*
+*.1800
+*.TSF
