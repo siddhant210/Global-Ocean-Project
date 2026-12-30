@@ -52,7 +52,12 @@ func (a *App) Handler(addr string, quit func()) http.Handler {
 		}
 		return tally.New(in.Host, in.Port, "").Companies(r.Context())
 	})
-	do("ledgers", func(r *http.Request) (any, error) { return nil, a.loadLedgers(r.Context()) })
+	do("ledgers", func(r *http.Request) (any, error) {
+		if err := a.loadLedgers(r.Context()); err != nil {
+			return nil, err
+		}
+		return nil, a.markExisting(r.Context())
+	})
 	do("fetch", func(r *http.Request) (any, error) {
 		var in struct{ From, To string }
 		if err := body(r, &in); err != nil {

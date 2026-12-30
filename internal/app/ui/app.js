@@ -79,8 +79,8 @@ function row(p) {
   if (ready(p) && !p.result) st.append(el('div', { className: 'ok' }, 'Ready'));
 
   return el('tr', {}, el('td', {}, box), el('td', { className: 'nowrap' }, p.dateText),
-    el('td', {}, el('div', { className: 'nowrap' }, i.no), el('div', { className: 'sub' }, i.source)), party,
-    el('td', {}, ...p.lines.map(l => el('div', {}, `${l.description} (${l.hsn}) ${l.amount}`,
+    el('td', {}, el('div', { className: 'nowrap' }, i.no), el('div', { className: 'sub' }, [i.jobNo, i.hblNo, i.source].filter(Boolean).join(' · '))), party,
+    el('td', {}, ...p.lines.map(l => el('div', {}, `${l.description} (${l.hsn}, ${Number(l.rate)}%) ${l.amount}`,
       el('div', { className: 'sub' }, '→ ' + (l.ledger || 'no ledger'))))),
     el('td', { className: 'n' }, i.taxable),
     el('td', { className: 'n' }, ...gst.split('\n').map(t => el('div', {}, t))),
@@ -174,9 +174,10 @@ $('#files').onchange = e => busy($('#pick'), async () => {
     catch (x) { out.push(`${f.name}: ${x.message}`); }
   }
   e.target.value = '';
+  if (S.config.company) await call('ledgers', {}).catch(x => out.push(x.message));
   return out.join('\n');
 });
-$('#refresh').onclick = e => busy(e.target, async () => { await call('ledgers', {}); return 'Ledgers refreshed from Tally'; });
+$('#refresh').onclick = e => busy(e.target, async () => { await call('ledgers', {}); return 'Ledgers and duplicates checked in Tally'; });
 $('#post').onclick = e => busy(e.target, async () => {
   const r = await call('post', { invoices: [...picked] });
   return `${r.posted} posted, ${r.failed} failed`;

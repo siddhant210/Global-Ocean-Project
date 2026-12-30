@@ -21,6 +21,7 @@ type Entry struct {
 }
 
 type Voucher struct {
+	RemoteID  string  `xml:"REMOTEID,attr"`
 	Number    string  `xml:"VOUCHERNUMBER"`
 	Reference string  `xml:"REFERENCE"`
 	Type      string  `xml:"VOUCHERTYPENAME"`
@@ -35,6 +36,7 @@ type Server struct {
 	Ledgers  []Ledger
 	Vouchers []Voucher
 	Forget   bool // accept vouchers but never list them
+	Drop     bool // accept a voucher, then lose the connection before answering
 }
 
 var wanted = regexp.MustCompile(`VoucherNumber = &#34;([^&]*)&#34;`)
@@ -67,9 +69,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		list(out.String())
 	case strings.Contains(q, "<TYPE>Voucher</TYPE>"):
-		m := wanted.FindStringSubmatch(q)
+		nos := map[string]bool{}
+		for _, m := range wanted.FindAllStringSubmatch(q, -1) {
+			nos[m[1]] = true
+		}
 		for _, v := range s.Vouchers {
-			if m != nil && v.Number == m[1] && !s.Forget {
+			if nos[v.Number] && !s.Forget {
 				fmt.Fprintf(&out, "<VOUCHER><VOUCHERNUMBER>%s</VOUCHERNUMBER></VOUCHER>", v.Number)
 			}
 		}
@@ -103,6 +108,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if fail == "" {
 				s.Vouchers = append(s.Vouchers, *in.V)
 			}
+		}
+		if s.Drop {
+			panic(http.ErrAbortHandler)
 		}
 		if fail != "" {
 			fmt.Fprintf(w, "<RESPONSE><LINEERROR>%s</LINEERROR><CREATED>0</CREATED><ERRORS>1</ERRORS></RESPONSE>", esc(fail))

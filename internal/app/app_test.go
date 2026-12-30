@@ -84,6 +84,53 @@ func TestPostOnceAndBalanced(t *testing.T) {
 	}
 }
 
+func TestLostAnswerIsNotSentTwice(t *testing.T) {
+	a, fake, js := setup(t)
+	a.cfg.AutoParty = true
+	load(t, a, js, "a")
+	if err := a.loadLedgers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := a.plans()[0]
+	if err := a.createParty(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	fake.Drop = true
+	if _, _, err := a.post(ctx, nil, false); err == nil || len(fake.Vouchers) != 1 {
+		t.Fatal(err, len(fake.Vouchers))
+	}
+	// Even if Tally's lookup misses it and the program restarts, it is not re-sent.
+	fake.Drop, fake.Forget = false, true
+	b, err := New(a.dir, a.check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cfg = a.cfg
+	load(t, b, js, "a")
+	if p, _, _ := b.post(ctx, nil, false); p != 0 || len(fake.Vouchers) != 1 {
+		t.Fatal("sent twice")
+	}
+	fake.Forget = false
+	if err := b.markExisting(ctx); err != nil || b.status["TESTINV001"].State != "exists" {
+		t.Fatal(err, b.status)
+	}
+	if v := fake.Vouchers[0]; v.Number != "TESTINV001" || v.Reference != "TESTINV001" || v.RemoteID != "GOL-27AAAAA0000A1Z5-TESTINV001" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestRefusedInvoiceCanBeRetried(t *testing.T) {
+	a, fake, js := setup(t)
+	a.cfg.AutoParty = true
+	load(t, a, js, "a")
+	inv := a.plans()[0].Invoice
+	a.log(inv, "sending", "")
+	a.log(inv, "refused", "")
+	if p, _, _ := a.post(ctx, nil, false); p != 1 || len(fake.Vouchers) != 1 {
+		t.Fatal(a.status)
+	}
+}
+
 func TestStopsWhenReadBackFails(t *testing.T) {
 	a, fake, js := setup(t)
 	a.cfg.AutoParty, a.cfg.AutoSyncMinute, fake.Forget = true, 10, true

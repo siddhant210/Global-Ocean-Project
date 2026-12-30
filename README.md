@@ -42,6 +42,15 @@ Losing `private.key` means building a new connector with a new key pair. Never c
 
 An invoice is held back, with the reason shown, if amounts do not add up, a ledger is missing, or it is something not built yet: credit/debit notes, SEZ/export, reverse charge, cess, invoice-level discount or other charges.
 
+### No duplicate entries
+
+1. Fetch and Refresh look every invoice number up in Tally, so ones already there (also typed by hand) show "Already in Tally" and cannot be ticked.
+2. The number is looked up again just before posting. If the lookup fails, nothing is posted.
+3. Each send is written to the local history first. If the answer is lost, or the voucher is no longer found, the invoice is held until someone presses **Post again**.
+4. Every invoice carries a fixed ID (`REMOTEID`), meant to make Tally update the same voucher if it ever arrives twice.
+
+The lookup matches the voucher number or the reference. A voucher typed in Tally under some other number is not recognised.
+
 ## What to ask Dyne for (web API)
 
 A GET address that takes a from and to date and returns final invoices only, not proformas:

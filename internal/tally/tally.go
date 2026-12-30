@@ -224,34 +224,54 @@ func (c *Client) Ledgers(ctx context.Context) ([]Ledger, error) {
 	return out, err
 }
 
-// HasInvoice looks in Tally for a voucher carrying this invoice number, either
-// as the voucher number or as the reference.
-func (c *Client) HasInvoice(ctx context.Context, no string, date time.Time) (bool, error) {
-	if strings.ContainsAny(no, "\"\n") {
-		return false, errors.New("invalid invoice number")
-	}
-	// Look across the financial year, so a voucher whose date was edited is still found.
+// FindInvoices returns which of these invoice numbers (upper case) Tally already
+// has, as a voucher number or as a reference, in the financial year of date.
+func (c *Client) FindInvoices(ctx context.Context, nos []string, date time.Time) (map[string]bool, error) {
+	found := map[string]bool{}
+	// The whole year, so a voucher whose date was edited is still found.
 	y := fyStart(date)
 	vars := fmt.Sprintf(`<SVFROMDATE TYPE="Date">%d0401</SVFROMDATE><SVTODATE TYPE="Date">%d0331</SVTODATE>`, y, y+1)
-	objs, err := c.collection(ctx, "Voucher", "VOUCHERNUMBER, REFERENCE",
-		`$VoucherNumber = "`+no+`" OR $Reference = "`+no+`"`, vars)
-	if err != nil {
-		return false, err
-	}
-	for _, o := range objs {
-		if strings.EqualFold(o.first("VOUCHERNUMBER"), no) || strings.EqualFold(o.first("REFERENCE"), no) {
-			return true, nil
+	for len(nos) > 0 {
+		n := min(len(nos), 25)
+		var conds []string
+		want := map[string]bool{}
+		for _, no := range nos[:n] {
+			if strings.ContainsAny(no, "\"\n") {
+				return nil, errors.New("invalid invoice number")
+			}
+			want[strings.ToUpper(no)] = true
+			conds = append(conds, `$VoucherNumber = "`+no+`" OR $Reference = "`+no+`"`)
+		}
+		nos = nos[n:]
+		objs, err := c.collection(ctx, "Voucher", "VOUCHERNUMBER, REFERENCE", strings.Join(conds, " OR "), vars)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range objs {
+			for _, v := range []string{o.first("VOUCHERNUMBER"), o.first("REFERENCE")} {
+				if v = strings.ToUpper(v); want[v] {
+					found[v] = true
+				}
+			}
 		}
 	}
-	return false, nil
+	return found, nil
 }
+
+func (c *Client) HasInvoice(ctx context.Context, no string, date time.Time) (bool, error) {
+	found, err := c.FindInvoices(ctx, []string{no}, date)
+	return found[strings.ToUpper(no)], err
+}
+
+// ErrUnknown means the entry was sent but Tally's answer was lost, so it may exist.
+var ErrUnknown = errors.New("no clear answer from Tally")
 
 func (c *Client) importXML(ctx context.Context, report, message string) error {
 	b, err := c.post(ctx, `<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>`+report+
 		`</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>`+Esc(c.Company)+`</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC>`+
 		`<REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF">`+message+`</TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrUnknown, err)
 	}
 	d := decoder(b)
 	counts, lineErrs, tag := map[string]int{}, []string{}, ""
@@ -261,7 +281,7 @@ func (c *Client) importXML(ctx context.Context, report, message string) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("cannot read Tally's answer: %w", err)
+			return fmt.Errorf("%w: %v", ErrUnknown, err)
 		}
 		switch t := t.(type) {
 		case xml.StartElement:
@@ -280,8 +300,11 @@ func (c *Client) importXML(ctx context.Context, report, message string) error {
 	if len(lineErrs) > 0 {
 		return errors.New("Tally: " + strings.Join(lineErrs, "; "))
 	}
-	if counts["ERRORS"] > 0 || counts["EXCEPTIONS"] > 0 || counts["CREATED"] != 1 {
+	if counts["EXCEPTIONS"] == 0 && counts["ERRORS"] > 0 {
 		return fmt.Errorf("Tally did not create the entry: %.300s", b)
+	}
+	if counts["EXCEPTIONS"] > 0 || counts["CREATED"]+counts["ALTERED"] != 1 {
+		return fmt.Errorf("%w: %.300s", ErrUnknown, b)
 	}
 	return nil
 }
@@ -330,7 +353,10 @@ func SalesXML(voucherType, party string, inv einvoice.Invoice, credits []Entry) 
 		addr = append(addr, inv.Buyer.City)
 	}
 
-	b.WriteString(`<VOUCHER VCHTYPE="` + Esc(voucherType) + `" ACTION="Create" OBJVIEW="Invoice Voucher View">`)
+	// The same invoice always gets the same REMOTEID, so if it is ever sent twice
+	// Tally should update the one voucher instead of adding a second.
+	id := Esc(strings.ToUpper("GOL-" + inv.SellerGSTIN + "-" + inv.No))
+	b.WriteString(`<VOUCHER REMOTEID="` + id + `" VCHTYPE="` + Esc(voucherType) + `" ACTION="Create" OBJVIEW="Invoice Voucher View">`)
 	list("ADDRESS", "ADDRESS", addr)
 	list("BASICBUYERADDRESS", "BASICBUYERADDRESS", addr)
 	el("DATE", date)
@@ -394,7 +420,7 @@ func SalesXML(voucherType, party string, inv einvoice.Invoice, credits []Entry) 
 }
 
 func narration(inv einvoice.Invoice) string {
-	var parts []string
+	parts := []string{"Invoice " + inv.No + " dated " + inv.Date.Format("02-01-2006")}
 	if inv.JobNo != "" {
 		parts = append(parts, "Job: "+inv.JobNo)
 	}
@@ -402,7 +428,7 @@ func narration(inv einvoice.Invoice) string {
 		parts = append(parts, "HBL: "+inv.HBLNo)
 	}
 	for _, it := range inv.Items {
-		parts = append(parts, it.Description+" "+it.Amount.String())
+		parts = append(parts, fmt.Sprintf("%s (SAC %s, GST %s%%) %s", it.Description, it.HSN, it.Rate, it.Amount))
 	}
 	return strings.Join(parts, " | ")
 }

@@ -411,12 +411,7 @@ func (a *App) post(ctx context.Context, nos []string, again bool) (posted, faile
 		want[strings.ToUpper(n)] = true
 	}
 	cfg, client := a.config(), a.client()
-	before := map[string]string{}
-	for _, e := range a.history(0) {
-		if e.State == "posted" && e.Company == cfg.Company {
-			before[strings.ToUpper(e.Invoice)] = e.Time
-		}
-	}
+	before := a.sentBefore()
 	for _, p := range a.plans() {
 		inv := p.Invoice
 		if nos != nil && !want[strings.ToUpper(inv.No)] {
@@ -462,7 +457,7 @@ func (a *App) post(ctx context.Context, nos []string, again bool) (posted, faile
 			continue
 		}
 		if t := before[strings.ToUpper(inv.No)]; t != "" && !again {
-			a.result(inv, "missing", "Posted on "+t+" but not found in Tally now. If it was deleted there, use Post again.")
+			a.result(inv, "missing", missingText(t))
 			failed++
 			continue
 		}
@@ -472,9 +467,19 @@ func (a *App) post(ctx context.Context, nos []string, again bool) (posted, faile
 		}
 		credits = append(credits, tally.Entry{Ledger: cfg.CGST, Amount: inv.CGST}, tally.Entry{Ledger: cfg.SGST, Amount: inv.SGST},
 			tally.Entry{Ledger: cfg.IGST, Amount: inv.IGST}, tally.Entry{Ledger: cfg.RoundOff, Amount: inv.RoundOff})
+		// Written down first: if the PC or connection dies now, it is not sent blindly again.
+		if err := a.log(inv, "sending", "to "+p.Party); err != nil {
+			return posted, failed, fmt.Errorf("stopped, history cannot be written: %w", err)
+		}
 		if err := client.CreateSales(ctx, cfg.VoucherType, p.Party, inv, credits); err != nil {
-			a.result(inv, "failed", err.Error())
 			failed++
+			if errors.Is(err, tally.ErrUnknown) {
+				a.result(inv, "missing", "Tally's answer was lost. Press Refresh from Tally to see whether it was posted. ("+err.Error()+")")
+				a.stopAutoSync()
+				return posted, failed, errors.New("stopped: " + inv.No + " may or may not be in Tally")
+			}
+			a.log(inv, "refused", err.Error())
+			a.result(inv, "failed", err.Error())
 			continue
 		}
 		posted++
@@ -488,6 +493,64 @@ func (a *App) post(ctx context.Context, nos []string, again bool) (posted, faile
 		a.result(inv, "posted", "Posted to "+p.Party)
 	}
 	return posted, failed, nil
+}
+
+// sentBefore gives, from the local history, when each invoice was last sent to
+// this company, unless Tally then clearly refused it.
+func (a *App) sentBefore() map[string]string {
+	cfg, before := a.config(), map[string]string{}
+	log := a.history(0)
+	for i := len(log) - 1; i >= 0; i-- { // oldest first
+		e := log[i]
+		if e.State == "refused" && e.Company == cfg.Company {
+			delete(before, strings.ToUpper(e.Invoice))
+		}
+		if (e.State == "sending" || e.State == "posted") && e.Company == cfg.Company {
+			before[strings.ToUpper(e.Invoice)] = e.Time
+		}
+	}
+	return before
+}
+
+// markExisting looks every loaded invoice up in Tally, so duplicates show
+// before anyone presses Post.
+func (a *App) markExisting(ctx context.Context) error {
+	client, sent := a.client(), a.sentBefore()
+	byYear := map[int][]einvoice.Invoice{}
+	for _, p := range a.plans() {
+		if len(p.Invoice.Problems) == 0 {
+			d := p.Invoice.Date.AddDate(0, -3, 0) // April-March falls in one calendar year
+			byYear[d.Year()] = append(byYear[d.Year()], p.Invoice)
+		}
+	}
+	for _, list := range byYear {
+		nos := []string{}
+		for _, inv := range list {
+			nos = append(nos, inv.No)
+		}
+		found, err := client.FindInvoices(ctx, nos, list[0].Date)
+		if err != nil {
+			return fmt.Errorf("duplicate check: %w", err)
+		}
+		a.mu.Lock()
+		for _, no := range nos {
+			k := strings.ToUpper(no)
+			switch old := a.status[k].State; {
+			case found[k] && old != "posted":
+				a.status[k] = Result{"exists", "Already in Tally, will not be posted again"}
+			case !found[k] && sent[k] != "":
+				a.status[k] = Result{"missing", missingText(sent[k])}
+			case !found[k] && old == "exists":
+				delete(a.status, k)
+			}
+		}
+		a.mu.Unlock()
+	}
+	return nil
+}
+
+func missingText(when string) string {
+	return "Sent on " + when + " but not found in Tally now. If it is really not there, use Post again."
 }
 
 func (a *App) result(inv einvoice.Invoice, state, msg string) {
@@ -517,7 +580,7 @@ type LogEntry struct {
 	Message string `json:"message"`
 }
 
-func (a *App) log(inv einvoice.Invoice, state, msg string) {
+func (a *App) log(inv einvoice.Invoice, state, msg string) error {
 	b, _ := json.Marshal(LogEntry{a.config().Company, time.Now().Format("2006-01-02 15:04:05"), inv.No, inv.Buyer.Name, inv.Total.String(), state, msg})
 	f, err := os.OpenFile(filepath.Join(a.dir, "history.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err == nil {
@@ -527,6 +590,7 @@ func (a *App) log(inv einvoice.Invoice, state, msg string) {
 	if err != nil {
 		fmt.Println("history could not be written:", err)
 	}
+	return err
 }
 
 // history returns the latest entries, newest first; limit 0 means all.
